@@ -1,0 +1,84 @@
+---
+- name: Configure the Ubuntu production VM with Ansible
+  hosts: prod
+  become: true
+  tasks:
+    - name: Install the runtime and runner prerequisites
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - git
+          - jq
+          - docker.io
+          - docker-compose-v2
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Enable and start Docker
+      ansible.builtin.systemd:
+        name: docker
+        enabled: true
+        state: started
+
+    - name: Ensure the existing k3s service is enabled and running
+      ansible.builtin.systemd:
+        name: k3s
+        enabled: true
+        state: started
+
+    - name: Verify the k3s node is Ready
+      ansible.builtin.command: /usr/local/bin/k3s kubectl get nodes -o wide
+      changed_when: false
+      register: k3s_nodes
+
+    - name: Show the k3s node status
+      ansible.builtin.debug:
+        var: k3s_nodes.stdout_lines
+
+    - name: Create a dedicated GitHub Actions runner account
+      ansible.builtin.user:
+        name: actions
+        comment: GitHub Actions self-hosted runner
+        create_home: true
+        shell: /bin/bash
+
+    - name: Create the runner installation directory
+      ansible.builtin.file:
+        path: /opt/actions-runner
+        state: directory
+        owner: actions
+        group: actions
+        mode: "0755"
+
+    - name: Create the runner user's Kubernetes config directory
+      ansible.builtin.file:
+        path: /home/actions/.kube
+        state: directory
+        owner: actions
+        group: actions
+        mode: "0700"
+
+    - name: Configure kubectl for the local k3s cluster
+      ansible.builtin.copy:
+        src: /etc/rancher/k3s/k3s.yaml
+        remote_src: true
+        dest: /home/actions/.kube/config
+        owner: actions
+        group: actions
+        mode: "0600"
+
+    - name: Verify kubectl access for the runner account
+      ansible.builtin.command: /usr/local/bin/k3s kubectl get nodes
+      become_user: actions
+      environment:
+        KUBECONFIG: /home/actions/.kube/config
+      changed_when: false
+
+    - name: Show next runner registration step
+      ansible.builtin.debug:
+        msg: >-
+          Host prerequisites are ready. Next, create a repository runner token in
+          GitHub Settings > Actions > Runners and run runner/install.sh on this VM.
+          The token is short-lived; do not save it in Git or send it in chat.
