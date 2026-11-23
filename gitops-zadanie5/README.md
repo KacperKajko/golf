@@ -1,35 +1,38 @@
-# Zadanie 5 — GitOps / CI-CD
+Zadanie 5 — GitOps
 
-Samodzielny przykład oparty na modelu Mozilla AI TinyLlama 1.1B Chat Q4_0.
-Nie dostałem Twojego repozytorium z laboratorium 4, więc to nie jest aktualizacja
-tamtej aplikacji. Jeśli prowadzący wymaga dokładnie obrazu z laboratorium 4,
-trzeba podmienić model i nazwę obrazu na użyte wcześniej.
+## Cel
 
-Model w paczce ma ustawiony prawdziwy URL i SHA-256. Mozilla AI publikuje dla
-tego pliku rozmiar 880 MB i checksumę `2fd12439325373aac577b36e86f06037afdb9bc0c56925f0c14cd9633d140923`.
-Sprawdź, czy licencja i model są odpowiednie dla Twojego kursu. VM miała około
-1,6 GiB RAM, więc przed uruchomieniem modelu zwiększ pamięć i zmierz zużycie.
+Automatyczne sprawdzanie zmian w pull requestach, budowanie obrazu usługi,
+publikowanie go w GitHub Container Registry (GHCR) i wdrażanie na maszynę
+produkcyjną z klastrem k3s. W przypadku nieudanego wdrożenia potok przywraca
+poprzednią wersję.
 
-## Pliki
+## Zawartość repozytorium
 
-- `Dockerfile`, `entrypoint.sh` — wieloetapowy obraz, checksum SHA-256,
-  użytkownik nie-root; curl jest tylko w etapie pobierania.
-- `k8s/` — Deployment, Service i ConfigMap; Deployment ma sondy, limity,
-  rolling update oraz uruchamia model z UID 10001.
-- `.github/workflows/ci-cd.yml` — Ruff, pytest z coverage, Hadolint i
-  kubeconform na PR; po pushu do `main` budowa i publikacja obrazu do GHCR,
-  a potem wdrożenie runnerem `self-hosted` z rollbackiem przy błędzie.
-- `ansible/site.yml` — instaluje pakiety, włącza Docker i k3s, tworzy konto
-  runnera i konfiguruje kubectl.
-- `runner/install.sh` — pobiera bieżący GitHub Actions runner, sprawdza jego
-  SHA-256, pyta o URL repozytorium i krótkotrwały token, rejestruje etykietę
-  `prod` i instaluje runner jako usługę systemd.
-- `tests/` — testy podstawowych ustawień manifestów; trzeba dodać testy logiki
-  aplikacji, jeśli prowadzący oczekuje pokrycia kodu aplikacji.
+- `Dockerfile`, `entrypoint.sh` — wieloetapowe budowanie obrazu. Model jest
+  pobierany w etapie budowania i sprawdzany sumą SHA-256. W obrazie końcowym
+  proces działa jako użytkownik niebędący rootem.
+- `k8s/` — konfiguracja Deployment, Service i ConfigMap. Deployment ma sondy
+  gotowości, strategię aktualizacji oraz limity zasobów.
+- `.github/workflows/ci-cd.yml` — kontrola kodu i manifestów dla pull requestów;
+  po zmianie w `main` buduje i publikuje obraz z tagiem SHA commita, a potem
+  wdraża go na runnerze `prod`. Nieudany rollout uruchamia `kubectl rollout undo`.
+- `ansible/site.yml` — przygotowanie Ubuntu, Dockera, k3s, konta runnera
+  i konfiguracji `kubectl`.
+- `runner/install.sh` — pobranie runnera GitHub Actions, kontrola sumy SHA-256,
+  rejestracja w repozytorium i instalacja jako usługi systemd.
+- `tests/` — testy konfiguracji manifestów Kubernetes.
 
-## Konfiguracja VM
+## Użyty model
 
-Wykonaj na Ubuntu VM, z katalogu repozytorium:
+Obraz domyślnie zawiera Mozilla AI TinyLlama 1.1B Chat Q4_0. Plik ma 880 MB.
+Adres pobierania i suma SHA-256 są zapisane w `.env.example` oraz w ustawieniach
+budowania obrazu w workflow. Jeśli używany jest inny model, należy zmienić oba
+parametry w tych miejscach.
+
+## Konfiguracja maszyny Ubuntu
+
+Polecenia wykonuje się na VM z katalogu sklonowanego repozytorium:
 
 ```bash
 sudo apt update
@@ -37,69 +40,71 @@ sudo apt install -y ansible-core
 ansible-playbook -i ansible/inventory.ini.example ansible/site.yml --ask-become-pass
 ```
 
-Playbook działa lokalnie na VM, zakładając, że k3s z wcześniejszego etapu już
-działa. Kopiuje kubeconfig k3s do konta `actions`, więc runner ma uprawnienia
-administratora klastra. Runner jest ograniczony w workflow do wdrożeń po pushu
-do `main`; w repozytorium ustaw ochronę `main` i wymagaj pull requestu.
+Playbook zakłada, że k3s jest już zainstalowany. Tworzy użytkownika `actions`
+i kopiuje do jego katalogu kubeconfig k3s. Runner otrzymuje przez to uprawnienia
+administratora klastra; repozytorium i gałąź `main` należy chronić, a runnera
+uruchamiać wyłącznie dla zaufanych zmian.
 
 ## Rejestracja runnera
 
-1. W GitHubie otwórz repozytorium → **Settings → Actions → Runners → New
-   self-hosted runner**.
-2. Utwórz krótko ważny token rejestracyjny i na VM uruchom:
+1. W GitHubie otwórz **Settings → Actions → Runners → New self-hosted runner**.
+2. Na VM, w katalogu repozytorium, uruchom:
 
    ```bash
    bash runner/install.sh
    ```
 
-3. Wklej token bezpośrednio do ukrytego promptu skryptu. Nie zapisuj go w
-   plikach, nie commituj i nie wysyłaj przez czat.
-4. Sprawdź w GitHubie, czy runner jest `Idle` i ma etykietę `prod`; na VM:
+3. Podaj adres repozytorium i krótkotrwały token rejestracyjny w promptach
+   skryptu. Token nie jest zapisywany w repozytorium.
+4. Sprawdź status usługi:
 
    ```bash
    sudo /opt/actions-runner/svc.sh status
    ```
 
-## GHCR
+Runner powinien pojawić się w GitHubie jako `Idle` z etykietą `prod`.
 
-Obraz jest tagowany pełnym SHA commita (`github.sha`, obecnie 40-znakowy SHA-1).
-Po pierwszej publikacji ustaw widoczność pakietu GHCR na publiczną albo utwórz
-sekret `imagePullSecret` dla prywatnego pakietu i dodaj go do Deploymentu.
-Nie zapisuj tokenu `read:packages` w repozytorium.
+## Działanie workflow
 
-## Uruchomienie i sprawdzenie
+- Dla pull requestów uruchamia Ruff, pytest z pokryciem, Hadolint i kubeconform.
+- Po pushu do `main` buduje obraz i publikuje go w GHCR z tagiem pełnego SHA commita.
+- Na runnerze `prod` wdraża nowy obraz do k3s.
+- Jeśli aktualizacja nie przejdzie, workflow wykonuje rollback i kończy się błędem.
 
-1. Skopiuj zawartość paczki do repozytorium GitHub.
-2. Utwórz gałąź, commit i pull request. Sprawdź job `quality`.
-3. Zabezpiecz gałąź `main` przed bezpośrednimi pushami i wymagaj PR.
-4. Scal PR. Job `publish` ma opublikować obraz z tagiem SHA, a `deploy` ma
-   zaktualizować `Deployment/llm` na runnerze `prod`.
-5. Sprawdź `kubectl get all`, `kubectl describe pod` i logi wdrożenia.
-6. Aby zademonstrować rollback, wdrożenie błędnego tagu powinno zakończyć job
-   błędem i wykonać `kubectl rollout undo deployment/llm`.
+Gałąź `main` powinna wymagać pull requestu. Dzięki temu wdrożenie uruchamia się
+po scaleniu zmiany do `main`, a nie podczas zwykłego pull requestu.
 
-## GHCR pull secret dla prywatnego obrazu
+## Obraz prywatny w GHCR
 
-Na VM utwórz sekret z osobistym tokenem GitHub ograniczonym do `read:packages`
-(wpisz prawdziwe dane lokalnie, nie wklejaj ich do pliku):
+Jeśli pakiet GHCR jest prywatny, klaster potrzebuje tokenu z uprawnieniem
+`read:packages`. Na VM utwórz sekret lokalnie:
 
 ```bash
 sudo k3s kubectl create secret docker-registry ghcr-pull \
   --namespace default --docker-server=ghcr.io \
-  --docker-username=TWÓJ_LOGIN --docker-password=TOKEN_READ_PACKAGES
+  --docker-username=LOGIN_GITHUB --docker-password=TOKEN_READ_PACKAGES
 ```
 
-Następnie dodaj do `spec.template.spec` w `k8s/deployment.yaml`:
+Dodaj do `spec.template.spec` w `k8s/deployment.yaml`:
 
 ```yaml
 imagePullSecrets:
   - name: ghcr-pull
 ```
 
-## Ważne
+Nie zapisuj tokenu w pliku ani w repozytorium.
 
-To jest gotowy projekt startowy, ale nie zostało jeszcze uruchomione na Twojej
-VM ani w GitHub Actions. Wymaga repozytorium, tokenu rejestracyjnego runnera
-i uruchomienia powyższych kroków. Jeśli użyjesz prywatnego repozytorium, ustaw
-też dostęp do obrazu GHCR. Nie deklaruj zaliczenia rollout/rollback, dopóki
-nie zobaczysz ich wyników w GitHub Actions.
+## Sprawdzenie wdrożenia
+
+Po scaleniu pull requestu sprawdź w GitHub Actions, czy zakończyły się poprawnie
+joby `quality`, `publish` i `deploy`. Na VM można sprawdzić zasoby i logi:
+
+```bash
+sudo k3s kubectl get all
+sudo k3s kubectl describe pod -l app=llm
+sudo k3s kubectl logs deployment/llm
+```
+
+Przed uruchomieniem modelu sprawdź pamięć VM poleceniem `free -h`. Model ma
+880 MB; maszyna z około 1,6 GiB RAM może nie mieć wystarczającej pamięci dla
+Ubuntu, k3s i usługi jednocześnie.
