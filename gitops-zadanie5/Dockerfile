@@ -6,8 +6,7 @@ ARG LLAMAFILE_SHA256
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install --no-install-recommends -y ca-certificates curl \
-    && rm -rf /var/lib/apt/lists/*
-RUN test -n "$LLAMAFILE_URL" \
+    && rm -rf /var/lib/apt/lists/* \
     && test -n "$LLAMAFILE_SHA256" \
     && curl --fail --location --silent --show-error "$LLAMAFILE_URL" -o /tmp/model.llamafile \
     && echo "$LLAMAFILE_SHA256  /tmp/model.llamafile" | sha256sum --check \

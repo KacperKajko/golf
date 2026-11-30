@@ -108,3 +108,13 @@ sudo k3s kubectl logs deployment/llm
 Przed uruchomieniem modelu sprawdź pamięć VM poleceniem `free -h`. Model ma
 880 MB; maszyna z około 1,6 GiB RAM może nie mieć wystarczającej pamięci dla
 Ubuntu, k3s i usługi jednocześnie.
+
+## Praca zespołowa
+
+- Zmiany wprowadzamy na gałęziach (`feature/...`, `fix/...`) i przez pull requesty;
+  bezpośredni push do `main` jest zablokowany.
+- Każdy PR wymaga co najmniej jednej recenzji innej osoby oraz zielonych jobów `quality`.
+- Maszyną produkcyjną (`prod`) jest VM jednej osoby z zespołu, z runnerem
+  self-hosted jako usługą systemd. Pozostałe VM służą do własnych testów.
+- Wdrożenie uruchamia się wyłącznie po scaleniu do `main`.
+- Zadanie `publish` jako jedyne ma `packages: write`.
