@@ -1,6 +1,9 @@
 FROM debian:trixie-slim AS fetch
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ARG LLAMAFILE_URL
 ARG LLAMAFILE_SHA256
+# Use versions maintained in the Debian trixie repositories.
+# hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install --no-install-recommends -y ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*

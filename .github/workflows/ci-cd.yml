@@ -12,6 +12,9 @@ jobs:
   quality:
     name: Lint and validate
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gitops-zadanie5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,7 +31,7 @@ jobs:
       - name: Hadolint
         uses: hadolint/hadolint-action@v3.1.0
         with:
-          dockerfile: Dockerfile
+          dockerfile: gitops-zadanie5/Dockerfile
       - name: Kubeconform
         run: >-
           docker run --rm
@@ -57,7 +60,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
         with:
-          context: .
+          context: ./gitops-zadanie5
           push: true
           tags: ${{ steps.image.outputs.name }}:${{ github.sha }}
           build-args: |
@@ -73,6 +76,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Deploy and roll back on failure
         shell: bash
+        working-directory: gitops-zadanie5
         run: |
           set -Eeuo pipefail
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
